@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RSVP App - Host Only Tally</title>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+
+<style>
+  body { font-family: Arial,sans-serif; background:#f0f4f8; display:flex; justify-content:center; align-items:center; min-height:100vh; padding:20px; }
+  .container { background:white; padding:30px; border-radius:12px; max-width:420px; width:100%; text-align:center; box-shadow:0 10px 30px rgba(0,0,0,0.1); }
+  input, select, button { width:100%; padding:10px; margin:8px 0; border-radius:6px; font-size:14px; }
+  button { border:none; background:#1e40af; color:white; font-weight:bold; cursor:pointer; transition:background 0.2s; }
+  button:hover:not(:disabled){background:#1a35a0;}
+  button:disabled{background:#93a8d4;cursor:not-allowed;}
+  #message{font-size:14px; min-height:20px; margin-top:10px;}
+  .stat-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #f0f0f0;font-size:14px;}
+  .stat-row:last-child{border-bottom:none;}
+  .stat-val{font-weight:bold;color:#1e40af;}
+</style>
+</head>
+<body>
+
+<!-- GUEST FORM -->
+<div class="container" id="guestDiv">
+  <h1>You're Invited 🎉</h1>
+  <input type="text" id="name" placeholder="Your Name">
+  <select id="attendance" onchange="toggleGuests()">
+    <option value="">Will you attend?</option>
+    <option value="Yes">Yes ✅</option>
+    <option value="No">No 😔</option>
+  </select>
+  <div id="guestDetails" style="display:none;">
+    <input type="number" id="adults" placeholder="Number of Adults" min="0">
+    <input type="number" id="kids" placeholder="Number of Kids" min="0">
+  </div>
+  <button id="submitBtn" onclick="submitRSVP()">Confirm RSVP</button>
+  <p id="message"></p>
+  <span style="font-size:12px;cursor:pointer;color:#9ca3af;" onclick="showHostLogin()">Host Login</span>
+</div>
+
+<!-- HOST LOGIN -->
+<div class="container" id="hostDiv" style="display:none;">
+  <h2>🔐 Host Login</h2>
+  <input type="email" id="email" placeholder="Email">
+  <input type="password" id="password" placeholder="Password">
+  <button onclick="login()">Login</button>
+  <p id="loginError" style="color:#dc2626;font-size:13px;margin-top:6px;min-height:18px;"></p>
+  <span style="font-size:12px;cursor:pointer;color:#9ca3af;" onclick="showGuest()">← Back to RSVP</span>
+</div>
+
+<!-- HOST DASHBOARD -->
+<div class="container" id="adminDiv" style="display:none;">
+  <h2>📋 Dashboard (Host Only)</h2>
+  <div style="margin:16px 0;">
+    <div class="stat-row"><span>✅ Attending</span><span class="stat-val" id="dashYes">0</span></div>
+    <div class="stat-row"><span>❌ Can't make it</span><span class="stat-val" id="dashNo">0</span></div>
+    <div class="stat-row"><span>👤 Total Adults</span><span class="stat-val" id="totalAdults">0</span></div>
+    <div class="stat-row"><span>🧒 Total Kids</span><span class="stat-val" id="totalKids">0</span></div>
+    <div class="stat-row"><span>👥 Total Guests</span><span class="stat-val" id="totalGuests">0</span></div>
+  </div>
+  <button onclick="logout()" style="background:#dc2626;">Logout</button>
+</div>
+
+<script>
+// FIREBASE CONFIG
+const firebaseConfig = {
+  apiKey: "AIzaSyBixwPFIBt2dyDgXKzB6Qa3A6Wkk-YkPnM",
+
+  authDomain: "rsvp-app-eb0cd.firebaseapp.com",
+
+  projectId: "rsvp-app-eb0cd",
+
+  storageBucket: "rsvp-app-eb0cd.firebasestorage.app",
+
+  messagingSenderId: "403793393242",
+
+  appId: "1:403793393242:web:0498f2e2ebac41e7e7ca63",
+
+  measurementId: "G-WH6QVSWFJC"
+
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const auth = firebase.auth();
+
+// GUEST FORM FUNCTIONS
+function toggleGuests() {
+  const show = document.getElementById("attendance").value === "Yes";
+  document.getElementById("guestDetails").style.display = show ? "block" : "none";
+}
+
+async function submitRSVP(){
+  const name = document.getElementById("name").value.trim();
+  const attendance = document.getElementById("attendance").value;
+  const adults = Number(document.getElementById("adults").value||0);
+  const kids = Number(document.getElementById("kids").value||0);
+  const btn = document.getElementById("submitBtn");
+  const msg = document.getElementById("message");
+
+  if(!name||!attendance){ msg.style.color="#dc2626"; msg.textContent="Please fill all fields"; return; }
+  btn.disabled=true; btn.textContent="Saving…"; msg.textContent="";
+
+  try{
+    await db.collection("rsvps").add({
+      name, attendance, adults:attendance==="Yes"?adults:0, kids:attendance==="Yes"?kids:0,
+      timestamp:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    msg.style.color="#16a34a";
+    msg.textContent=attendance==="Yes"?"🎉 You're confirmed!":"💌 Thanks for letting us know!";
+    document.getElementById("name").value=""; document.getElementById("attendance").value="";
+    document.getElementById("adults").value=""; document.getElementById("kids").value="";
+    document.getElementById("guestDetails").style.display="none";
+    btn.textContent="Submitted ✓";
+  } catch(e){
+    console.error(e);
+    msg.style.color="#dc2626"; msg.textContent="Error. Try again";
+    btn.disabled=false; btn.textContent="Confirm RSVP";
+  }
+}
+
+// NAVIGATION
+function showHostLogin(){ document.getElementById("guestDiv").style.display="none"; document.getElementById("hostDiv").style.display="block"; }
+function showGuest(){ document.getElementById("hostDiv").style.display="none"; document.getElementById("guestDiv").style.display="block"; }
+
+// HOST LOGIN
+function login(){
+  const email=document.getElementById("email").value;
+  const password=document.getElementById("password").value;
+  const errEl=document.getElementById("loginError"); errEl.textContent="";
+  auth.signInWithEmailAndPassword(email,password)
+    .then(()=>{ document.getElementById("hostDiv").style.display="none"; document.getElementById("adminDiv").style.display="block"; loadDashboard(); })
+    .catch(()=>{ errEl.textContent="Incorrect email or password"; });
+}
+function logout(){ auth.signOut().then(()=>{ document.getElementById("adminDiv").style.display="none"; document.getElementById("guestDiv").style.display="block"; }); }
+
+// HOST DASHBOARD (only host can see)
+function loadDashboard(){
+  db.collection("rsvps").onSnapshot(snapshot=>{
+    let yes=0,no=0,adults=0,kids=0;
+    snapshot.forEach(doc=>{
+      const d=doc.data();
+      if(d.attendance==="Yes"){ yes++; adults+=d.adults||0; kids+=d.kids||0; }
+      else if(d.attendance==="No"){ no++; }
+    });
+    document.getElementById("dashYes").textContent=yes;
+    document.getElementById("dashNo").textContent=no;
+    document.getElementById("totalAdults").textContent=adults;
+    document.getElementById("totalKids").textContent=kids;
+    document.getElementById("totalGuests").textContent=adults+kids;
+  });
+}
+</script>
+</body>
+</html>
